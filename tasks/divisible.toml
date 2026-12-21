@@ -1,0 +1,4 @@
+prompt = "How many integers from 1 to 1000 inclusive are divisible by 3 or by 5, but not by 15?"
+grader = "number"
+answer = "401"
+reference = "333 + 200 - 2 * 66 = 401\nANSWER: 401"

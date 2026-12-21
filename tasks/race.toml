@@ -1,0 +1,11 @@
+prompt = """
+Ann, Ben, Cal, Dee and Eve ran a race with no ties.
+- Cal finished right after Eve.
+- Ann finished before Dee.
+- Ben finished in an even position.
+- Dee was not last.
+List the runners from first to last, separated by single spaces.
+"""
+grader = "exact"
+answer = "Ann Ben Dee Eve Cal"
+reference = "ANSWER: Ann Ben Dee Eve Cal"

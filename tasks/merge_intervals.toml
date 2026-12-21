@@ -1,0 +1,28 @@
+prompt = """
+Write a Python function `merge(intervals)`. It takes a list of `(start, end)` integer tuples in any
+order and returns a sorted list of tuples in which overlapping or touching intervals are merged.
+For example, (1, 3) and (3, 5) become (1, 5). It must not modify its input.
+"""
+grader = "python"
+tests = """
+assert merge([]) == []
+assert merge([(1, 3), (3, 5)]) == [(1, 5)]
+assert merge([(8, 10), (1, 3), (2, 6)]) == [(1, 6), (8, 10)]
+assert merge([(1, 10), (2, 3)]) == [(1, 10)]
+assert merge([(1, 2), (4, 5)]) == [(1, 2), (4, 5)]
+data = [(5, 6), (1, 2)]
+merge(data)
+assert data == [(5, 6), (1, 2)]
+"""
+reference = """
+```python
+def merge(intervals):
+    out = []
+    for start, end in sorted(intervals):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
+```
+"""

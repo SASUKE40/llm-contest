@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teeworlds replays</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14171a; color: #e6e8ea; font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 32px; }
+  header { display: flex; gap: 12px 20px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  select, button { font: inherit; color: inherit; background: #23282d; border: 1px solid #3a4148; border-radius: 6px; padding: 6px 10px; }
+  select { max-width: 100%; }
+  button { min-width: 72px; cursor: pointer; }
+  :focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #23282b; }
+  .controls { display: flex; gap: 10px; align-items: center; margin: 12px 0 18px; }
+  .controls input { flex: 1; min-width: 60px; accent-color: #8ab4ff; }
+  #tick { font-variant-numeric: tabular-nums; min-width: 78px; text-align: right; color: #aab2b9; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px 28px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .name { overflow-wrap: anywhere; font-weight: 600; }
+  .state { color: #aab2b9; font-variant-numeric: tabular-nums; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #2d3338; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+</style>
+<main>
+  <header><h1>Teeworlds replays</h1><select id="pick" aria-label="Match"></select></header>
+  <canvas id="field"></canvas>
+  <div class="controls">
+    <button id="play">Pause</button>
+    <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <input id="seek" type="range" min="0" value="0" aria-label="Position in the match">
+    <span id="tick"></span>
+  </div>
+  <ul id="tees"></ul>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const COLORS = ["#5aa9ff", "#ff8a4c", "#5fd38d", "#e96bb0", "#f2cc4d", "#a78bfa", "#4fd1d1", "#ff6b6b"];
+const WEAPONS = ["", "hammer", "gun", "shotgun", "grenade", "laser", "ninja"];
+const PICKUPS = { health: "#ff6b6b", armor: "#9db4c8", shotgun: "#d9a066", grenade: "#e0574f", laser: "#7f9cff" };
+const $ = id => document.getElementById(id);
+const canvas = $("field"), g = canvas.getContext("2d");
+const ratio = Math.min(2, window.devicePixelRatio || 1);
+let battle, area, scale, wall, at = 0, playing = true, last = 0, rows = [];
+const points = n => `${n} ${n === 1 ? "point" : "points"}`;
+const color = name => COLORS[DATA.names.indexOf(name) % COLORS.length];
+
+DATA.battles.forEach((b, i) => {
+  const o = document.createElement("option");
+  o.value = i;
+  o.textContent = (b.tees.length > 2 ? `Everyone (${b.tees.length} tees), match ${i + 1}` : b.tees.join(" vs ")) + ` on ${b.map}`;
+  $("pick").append(o);
+});
+
+function load(i) {
+  battle = DATA.battles[i]; at = 0; setPlaying(true);
+  $("seek").max = battle.frames.length - 1;
+  layout();
+  rows = battle.tees.map(name => {
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="name"></span><span class="state"></span><span class="bar"><i></i></span>';
+    li.querySelector(".name").textContent = name;
+    li.querySelector(".name").style.color = color(name);
+    li.querySelector("i").style.background = color(name);
+    return li;
+  });
+  $("tees").replaceChildren(...rows);
+  draw();
+}
+
+// Show only the part of the map that has air in it, and draw the walls once.
+function layout() {
+  const map = DATA.maps[battle.map];
+  let left = 1e9, right = 0, top = 1e9, bottom = 0;
+  map.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c !== " ") return;
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }));
+  area = { x: (left - 1) * 32, y: (top - 1) * 32, w: (right - left + 3) * 32, h: (bottom - top + 3) * 32 };
+  scale = 1048 * ratio / area.w;
+  canvas.width = Math.round(area.w * scale); canvas.height = Math.round(area.h * scale);
+  wall = document.createElement("canvas");
+  wall.width = canvas.width; wall.height = canvas.height;
+  const w = wall.getContext("2d");
+  w.fillStyle = "#23282b"; w.fillRect(0, 0, wall.width, wall.height);
+  w.setTransform(scale, 0, 0, scale, -area.x * scale, -area.y * scale);
+  map.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === " ") return;
+    w.fillStyle = { "#": "#59636b", "=": "#7b7f8c", "x": "#a63d3d" }[c];
+    w.fillRect(x * 32, y * 32, 32.5, 32.5);
+  }));
+}
+function setPlaying(on) { playing = on; $("play").textContent = on ? "Pause" : "Play"; }
+
+function draw() {
+  const end = battle.frames.length - 1, n = Math.min(end, Math.floor(at)), part = at - n;
+  const [tees, shots, beams, pickups, scores] = battle.frames[n], next = battle.frames[Math.min(end, n + 1)][0];
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(wall, 0, 0);
+  g.setTransform(scale, 0, 0, scale, -area.x * scale, -area.y * scale);
+  for (const [kind, x, y] of pickups) {
+    g.fillStyle = PICKUPS[kind] || "#fff";
+    if (kind === "health" || kind === "armor") { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); }
+    else g.fillRect(x - 15, y - 5, 30, 10);
+  }
+  g.strokeStyle = "#aebdff"; g.lineWidth = 5;
+  for (const [x, y, x2, y2] of beams) { g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); }
+  g.fillStyle = "#ffe27a";
+  for (const [weapon, x, y] of shots) { g.beginPath(); g.arc(x, y, weapon === 4 ? 9 : 5, 0, 7); g.fill(); }
+  tees.forEach((t, i) => {
+    if (!t) return;
+    let [x, y, aim, weapon, , , hook, firing] = t;
+    const to = next[i];
+    if (to && Math.hypot(to[0] - x, to[1] - y) < 250) { x += (to[0] - x) * part; y += (to[1] - y) * part; }
+    if (hook) { g.strokeStyle = "#cfd6dc"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(...hook); g.stroke(); }
+    g.save(); g.translate(x, y);
+    g.fillStyle = color(battle.tees[i]); g.beginPath(); g.arc(0, 0, 18, 0, 7); g.fill();
+    g.rotate(aim);
+    g.fillStyle = firing ? "#fff3c4" : "#f4f6f7"; g.fillRect(12, -4, weapon === 1 ? 12 : 26, 8);
+    g.fillStyle = "#14171a"; g.beginPath(); g.arc(8, -5, 3.5, 0, 7); g.arc(8, 5, 3.5, 0, 7); g.fill();
+    g.restore();
+    g.fillStyle = "#e6e8ea"; g.font = `${Math.round(Math.min(48, 12 * area.w / canvas.clientWidth))}px system-ui, sans-serif`; g.textAlign = "center";
+    g.fillText(battle.tees[i], x, y - 30);
+  });
+
+  $("tick").textContent = `${(n / 10).toFixed(1)} s`;
+  $("seek").value = n;
+  const over = n === end, best = Math.max(...battle.points);
+  tees.forEach((t, i) => {
+    let state = `${points(scores[i])}, ` + (t ? `${t[4]} health, ${t[5]} armor, ${WEAPONS[t[3]]}` : "dead");
+    if (over) {
+      if (battle.errors[i]) state = "out: its program failed";
+      else if (battle.points[i] === best) state = (battle.points.filter(p => p === best).length > 1 ? "draw" : "winner") + `, ${points(scores[i])}`;
+      else state = `${points(scores[i])}`;
+    }
+    rows[i].querySelector(".state").textContent = state;
+    rows[i].querySelector("i").style.width = `${t ? (t[4] + t[5]) * 5 : 0}%`;
+  });
+}
+
+function loop(now) {
+  if (playing) {
+    at += Math.min(100, now - last) / 1000 * 10 * $("speed").value;   // 10 turns a second
+    if (at >= battle.frames.length - 1) { at = battle.frames.length - 1; setPlaying(false); }
+    draw();
+  }
+  last = now; requestAnimationFrame(loop);
+}
+$("pick").onchange = e => load(+e.target.value);
+$("play").onclick = () => { if (!playing && at >= battle.frames.length - 1) at = 0; setPlaying(!playing); };
+$("seek").oninput = e => { at = +e.target.value; setPlaying(false); draw(); };
+load(0); requestAnimationFrame(loop);
+</script>
+</html>
