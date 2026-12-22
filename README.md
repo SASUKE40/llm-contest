@@ -43,6 +43,7 @@ requests. Start small with `--model`.
 | `--no-house` | `tanks`, `tees`: leave out the house bot, so that only the contestants play |
 | `--watch` | `tanks`, `tees`: show live matches in the browser (see below) |
 | `--real` | `tees`: show live matches in the real Teeworlds game (see below) |
+| `--whole-map` | `tees`: with `--real`, show the whole map at once instead of following a player |
 | `--allow-code` | Needed for `tanks` and `tees`, and for tasks that run model-written Python (see below) |
 
 Each run saves `leaderboard.md` and every response (`attempts.jsonl` or
@@ -205,6 +206,13 @@ uv run llm-contest tees --rl --allow-code --no-models --bot examples/es_tee.py -
 You are an observer there. The camera follows the first contestant; click, or use the left and right arrow
 keys, to go to another player, and hold the right shift key for a menu that also has a free camera. The
 browser page still runs next to it, with the training progress.
+
+With `--whole-map` the window shows all of the map at once instead, however large it is, and lists every
+player's score at the bottom right. It needs a teeunit whose `open_game` has the `whole_map` option.
+
+```bash
+uv run llm-contest watch --real --whole-map --map dm6
+```
 
 The first time, this builds the Teeworlds client, which needs SDL2 and FreeType (`brew install sdl2
 freetype`). It keeps its settings apart from a Teeworlds you may have installed. Any other Teeworlds 0.7

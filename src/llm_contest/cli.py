@@ -171,7 +171,9 @@ def go_live(args, game: Game) -> Live:
     if args.real:
         if game is not TEES:
             raise ConfigError("--real is only for tees")
-        stage = Stage(args.game_port, args.map, ctf)
+        stage = Stage(args.game_port, args.map, ctf, args.whole_map)
+    elif args.whole_map:
+        raise ConfigError("--whole-map is only for --real; the browser shows the whole map anyway")
     try:
         live = Live(arena, args.port, stage, not args.no_house)
     except OSError as e:
@@ -414,6 +416,11 @@ def live_options(parser) -> None:
     parser.add_argument("--no-open", action="store_true", help="only print where to watch")
     parser.add_argument(
         "--real", action="store_true", help="tees: show live matches in the real Teeworlds game"
+    )
+    parser.add_argument(
+        "--whole-map",
+        action="store_true",
+        help="tees: with --real, show the whole map at once instead of following a player",
     )
     parser.add_argument("--game-port", type=int, default=8303, help="for the Teeworlds server")
 

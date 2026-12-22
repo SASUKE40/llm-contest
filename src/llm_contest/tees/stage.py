@@ -11,8 +11,10 @@ class Stage:
 
     frame_rate = float("inf")  # the server keeps the time
 
-    def __init__(self, port: int, map: str | None = None, ctf: bool = False):
-        self.map, self.ctf = map, ctf
+    def __init__(
+        self, port: int, map: str | None = None, ctf: bool = False, whole_map: bool = False
+    ):
+        self.map, self.ctf, self.whole_map = map, ctf, whole_map
         maps = with_map(engine_files(), map)["maps"]
         try:
             from teeunit.lockstep.live import LiveServer
@@ -29,8 +31,16 @@ class Stage:
         self.address = f"127.0.0.1:{port}"
 
     def open_window(self) -> None:
+        """The window follows one player, or with `whole_map` shows all of the map at once."""
         try:
-            self._window = self._server.open_game()
+            if self.whole_map:
+                self._window = self._server.open_game(whole_map=True)
+            else:
+                self._window = self._server.open_game()
+        except TypeError:
+            raise ConfigError(
+                "--whole-map needs a newer teeunit, one whose open_game has whole_map"
+            ) from None
         except (OSError, RuntimeError) as e:
             raise ConfigError(f"cannot open the Teeworlds game: {e}") from None
 
