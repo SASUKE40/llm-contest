@@ -14,6 +14,7 @@ The file name is the model's name. It is what the leaderboard and the game show.
 | Model | File | `model` in the `.toml` |
 |---|---|---|
 | Opus 5.6 | `opus-5.6.py` | `claude-opus-5-6` |
+| Fable 5.2 | `fable-5.2.py` | `claude-fable-5-2` |
 | Neon | `neon.py` | `gemini-4-neon` |
 | Astra 6.3 | `astra-6.3.py` | `gpt-6.3-astra` |
 | MiniMax M4 | `minimax-m4.py` | `MiniMax-M4` |
