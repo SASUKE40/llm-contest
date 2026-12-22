@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tank replays</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14171a; color: #e6e8ea; font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 32px; }
+  header { display: flex; gap: 12px 20px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  select, button { font: inherit; color: inherit; background: #23282d; border: 1px solid #3a4148; border-radius: 6px; padding: 6px 10px; }
+  select { max-width: 100%; }
+  button { min-width: 72px; cursor: pointer; }
+  :focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #23282b; }
+  .controls { display: flex; gap: 10px; align-items: center; margin: 12px 0 18px; }
+  .controls input { flex: 1; min-width: 60px; accent-color: #8ab4ff; }
+  #tick { font-variant-numeric: tabular-nums; min-width: 78px; text-align: right; color: #aab2b9; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px 28px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .name { overflow-wrap: anywhere; font-weight: 600; }
+  .state { color: #aab2b9; font-variant-numeric: tabular-nums; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #2d3338; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+</style>
+<main>
+  <header><h1>Tank replays</h1><select id="pick" aria-label="Battle"></select></header>
+  <canvas id="field"></canvas>
+  <div class="controls">
+    <button id="play">Pause</button>
+    <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <input id="seek" type="range" min="0" value="0" aria-label="Position in the battle">
+    <span id="tick"></span>
+  </div>
+  <ul id="tanks"></ul>
+</main>
+<script>
+let DATA = /*DATA*/null;
+const COLORS = ["#5aa9ff", "#ff8a4c", "#5fd38d", "#e96bb0", "#f2cc4d", "#a78bfa", "#4fd1d1", "#ff6b6b"];
+const $ = id => document.getElementById(id);
+const canvas = $("field"), g = canvas.getContext("2d");
+const ratio = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = DATA.width * ratio; canvas.height = DATA.height * ratio;
+let battle, at = 0, playing = true, last = 0, rows = [];
+const color = name => COLORS[DATA.names.indexOf(name) % COLORS.length];
+
+DATA.battles.forEach((b, i) => {
+  const o = document.createElement("option");
+  o.value = i;
+  o.textContent = b.tanks.length > 2 ? `Everyone (${b.tanks.length} tanks), battle ${i + 1}` : b.tanks.join(" vs ");
+  $("pick").append(o);
+});
+
+function load(i) {
+  battle = DATA.battles[i]; at = 0; setPlaying(true);
+  $("seek").max = battle.frames.length - 1;
+  rows = battle.tanks.map(name => {
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="name"></span><span class="state"></span><span class="bar"><i></i></span>';
+    li.querySelector(".name").textContent = name;
+    li.querySelector(".name").style.color = color(name);
+    li.querySelector("i").style.background = color(name);
+    return li;
+  });
+  $("tanks").replaceChildren(...rows);
+  draw();
+}
+function setPlaying(on) { playing = on; $("play").textContent = on ? "Pause" : "Play"; }
+
+function draw() {
+  const n = Math.min(battle.frames.length - 1, Math.floor(at));
+  const [tick, zone, tanks, shells] = battle.frames[n];
+  const W = DATA.width, H = DATA.height, R = DATA.radius;
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.fillStyle = "#23282b"; g.fillRect(0, 0, W, H);
+  g.beginPath(); g.rect(0, 0, W, H); g.moveTo(W / 2 + zone, H / 2); g.arc(W / 2, H / 2, zone, 0, 2 * Math.PI);
+  g.fillStyle = "rgba(214, 72, 72, .22)"; g.fill("evenodd");
+  if (zone) { g.beginPath(); g.arc(W / 2, H / 2, zone, 0, 7); g.strokeStyle = "#d64848"; g.lineWidth = 1.5; g.stroke(); }
+  g.fillStyle = "#59636b";
+  for (const [x, y, w, h] of battle.walls) g.fillRect(x, y, w, h);
+  tanks.forEach((t, i) => {
+    if (t) return;
+    let k = n; while (k > 0 && !battle.frames[k][2][i]) k--;   // where it was last seen
+    const p = battle.frames[k][2][i];
+    if (!p) return;
+    g.strokeStyle = color(battle.tanks[i]); g.globalAlpha = .45; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(p[0] - 11, p[1] - 11); g.lineTo(p[0] + 11, p[1] + 11);
+    g.moveTo(p[0] + 11, p[1] - 11); g.lineTo(p[0] - 11, p[1] + 11); g.stroke(); g.globalAlpha = 1;
+  });
+  tanks.forEach((t, i) => {
+    if (!t) return;
+    const [x, y, heading, gun] = t;
+    g.save(); g.translate(x, y); g.rotate(heading);
+    g.fillStyle = color(battle.tanks[i]); g.fillRect(-R * .8, -R * .62, R * 1.6, R * 1.24);
+    g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(-R * .8, -R * .62, R * 1.6, 5); g.fillRect(-R * .8, R * .62 - 5, R * 1.6, 5);
+    g.restore();
+    g.save(); g.translate(x, y); g.rotate(gun);
+    g.fillStyle = "#f4f6f7"; g.fillRect(0, -2.5, R * 1.35, 5); g.beginPath(); g.arc(0, 0, 7, 0, 7); g.fill();
+    g.restore();
+    g.fillStyle = "#e6e8ea"; g.font = "16px system-ui, sans-serif"; g.textAlign = "center";
+    g.fillText(battle.tanks[i], Math.max(60, Math.min(W - 60, x)), y < 45 ? y + 38 : y - 27);
+  });
+  g.fillStyle = "#ffe27a";
+  for (const [x, y, power] of shells) { g.beginPath(); g.arc(x, y, 2 + power, 0, 7); g.fill(); }
+
+  $("tick").textContent = `Tick ${tick}`;
+  $("seek").value = n;
+  const over = n === battle.frames.length - 1 && !battle.live, best = Math.max(...battle.points);
+  tanks.forEach((t, i) => {
+    const cause = battle.causes[i].replace(/tank (\d+)/, (_, k) => battle.tanks[k]);
+    let state = t ? `${t[4]} energy` : cause ? `destroyed: ${cause}` : "destroyed";
+    if (over && battle.points[i] === best) state = battle.points.filter(p => p === best).length > 1 ? "draw" : `winner, ${state}`;
+    rows[i].querySelector(".state").textContent = state;
+    rows[i].querySelector("i").style.width = `${t ? Math.min(100, t[4]) : 0}%`;
+  });
+}
+
+function loop(now) {
+  if (playing) {
+    at += Math.min(100, now - last) / 1000 * 30 * $("speed").value;   // 30 frames = 60 ticks a second
+    if (at >= battle.frames.length - 1) { at = battle.frames.length - 1; if (!battle.live) setPlaying(false); }
+    draw();
+  }
+  last = now; requestAnimationFrame(loop);
+}
+$("pick").onchange = e => load(+e.target.value);
+$("play").onclick = () => { if (!playing && !battle.live && at >= battle.frames.length - 1) at = 0; setPlaying(!playing); };
+$("seek").oninput = e => { at = +e.target.value; setPlaying(false); draw(); };
+load(0); requestAnimationFrame(loop);
+</script>
+</html>

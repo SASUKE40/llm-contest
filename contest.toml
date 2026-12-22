@@ -1,0 +1,78 @@
+# Each [[model]] is one contestant. All think at "high" effort, the one level that all of them offer.
+#
+# provider      "anthropic", "openai" (any OpenAI-compatible API) or "command" (a local CLI)
+# options       extra request parameters, passed to the API as they are
+# api_key_env   the environment variable that holds the key; never put a key in this file
+# input_price,  USD per million tokens. Optional; set both to get a cost column.
+# output_price
+
+[[model]]
+name = "opus-5.6"
+provider = "anthropic"
+model = "claude-opus-5-6"
+options = { output_config = { effort = "high" } }
+input_price = 4.00
+output_price = 20.00
+
+[[model]]
+name = "neon"
+provider = "openai"
+model = "gemini-4-neon"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+api_key_env = "GEMINI_API_KEY"
+options = { reasoning_effort = "high" }
+input_price = 3.00
+output_price = 15.00
+
+[[model]]
+name = "astra-6.3"
+provider = "openai"
+model = "gpt-6.3-astra"
+api_key_env = "OPENAI_API_KEY"
+options = { reasoning_effort = "high" }
+input_price = 8.00
+output_price = 40.00
+
+[[model]]
+name = "minimax-m4"
+provider = "openai"
+model = "MiniMax-M4"
+base_url = "https://api.minimax.io/v1"
+api_key_env = "MINIMAX_API_KEY"
+options = { reasoning_effort = "high" }
+input_price = 0.80
+output_price = 3.10
+
+[[model]]
+name = "deepseek-v4.1-flash"
+provider = "openai"
+model = "deepseek-flash" # DeepSeek has no fixed ID for V4.1 Flash 1214; this one served it on 2026-12-21
+base_url = "https://api.deepseek.com"
+api_key_env = "DEEPSEEK_API_KEY"
+options = { reasoning_effort = "high" }
+input_price = 0.30 # peak hours, 01:00-04:00 and 06:00-10:00 UTC on weekdays; otherwise half
+output_price = 1.20
+
+[[model]]
+name = "kimi-k3.1-pro"
+provider = "openai"
+model = "kimi-k3.1-pro"
+base_url = "https://api.moonshot.ai/v1"
+api_key_env = "MOONSHOT_API_KEY"
+options = { reasoning_effort = "high" }
+input_price = 2.00
+output_price = 10.00
+
+# Any other OpenAI-compatible API, such as OpenRouter.
+# [[model]]
+# name = "my-other-model"
+# provider = "openai"
+# model = "<model id>"
+# base_url = "https://openrouter.ai/api/v1"
+# api_key_env = "OPENROUTER_API_KEY"
+
+# Any CLI that reads the prompt on stdin and prints the answer.
+# [[model]]
+# name = "local"
+# provider = "command"
+# command = ["ollama", "run", "<model id>"]

@@ -1,0 +1,4 @@
+prompt = "Take the word \"strawberries\", remove every letter r, then reverse what is left. What do you get?"
+grader = "exact"
+answer = "seiebwats"
+reference = "ANSWER: seiebwats"

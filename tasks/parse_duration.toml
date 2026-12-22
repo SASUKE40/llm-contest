@@ -1,0 +1,33 @@
+prompt = """
+Write a Python function `parse_duration(text)` that turns strings such as "1h30m", "45s" or "2h5s"
+into a total number of seconds. Units are h, m and s. Each unit appears at most once, in that
+order, and each number is a non-negative integer. Raise ValueError for anything else, including an
+empty string.
+"""
+grader = "python"
+tests = """
+assert parse_duration("1h30m") == 5400
+assert parse_duration("45s") == 45
+assert parse_duration("2h5s") == 7205
+assert parse_duration("0m") == 0
+assert parse_duration("90m") == 5400
+for bad in ["", "10", "h", "5s1h", "1h1h", "-5m", "1.5h", "1h 30m", "5s\\n"]:
+    try:
+        parse_duration(bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"accepted {bad!r}")
+"""
+reference = '''
+```python
+import re
+
+def parse_duration(text):
+    m = re.fullmatch(r"(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s)?", text)
+    if not text or not m:
+        raise ValueError(text)
+    h, mins, s = (int(g or 0) for g in m.groups())
+    return h * 3600 + mins * 60 + s
+```
+'''

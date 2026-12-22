@@ -1,0 +1,24 @@
+[project]
+name = "llm-contest"
+version = "0.1.0"
+description = "Models compete in games and on tasks, and get ranked."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.24",
+    "numpy>=2.4.6",
+    "openai>=3.74",
+]
+
+[project.scripts]
+llm-contest = "llm_contest.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
