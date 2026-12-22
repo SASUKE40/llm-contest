@@ -1,0 +1,5 @@
+model = "kimi-k3.1-pro"
+kind = "rl"
+date = "2026-12-21"
+agent = "Devin"
+notes = "Antithetic evolution strategies on a mirrored linear combat policy"
