@@ -51,6 +51,12 @@ def run_league(
     return game.fight_all(schedule(entrants, rounds, seed), jobs, on_done)
 
 
+def replay(battles: list, game: Game) -> str:
+    """A web page with the recorded battles, the largest first."""
+    recorded = sorted((b for b in battles if b.frames), key=lambda b: -len(b.fighters))
+    return game.replay_page(game.page_data(recorded))
+
+
 def league_standings(battles: list, game: Game) -> list[Standing]:
     rows = []
     for name in dict.fromkeys(f.name for b in battles for f in b.fighters):

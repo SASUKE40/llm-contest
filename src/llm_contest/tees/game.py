@@ -6,7 +6,7 @@ from pathlib import Path
 from ..bots import BATTLE_LIMIT, LOAD_LIMIT, TICK_LIMIT
 from ..game import Game
 from ..training import Budget, Gym
-from .battle import Battle, engine_files, fight_all
+from .battle import Battle, engine_files, fight, fight_all
 from .house import house_bots
 
 TURNS, HOLD, MAX_TEES = 600, 5, 8  # as in match.py, which needs teeunit; a test compares them
@@ -164,11 +164,10 @@ def kills_and_deaths(fighters: list) -> str:
     return f"{sum(f.kills for f in fighters)} / {sum(f.deaths for f in fighters)}"
 
 
-def replay_page(battles: list[Battle]) -> str:
-    recorded = sorted((b for b in battles if b.frames), key=lambda b: -len(b.fighters))
-    data = {
+def page_data(battles: list[Battle]) -> dict:
+    return {
         "names": list(dict.fromkeys(f.name for b in battles for f in b.fighters)),
-        "maps": {b.map: b.walls for b in recorded},
+        "maps": {b.map: b.walls for b in battles},
         "battles": [
             {
                 "map": b.map,
@@ -177,9 +176,12 @@ def replay_page(battles: list[Battle]) -> str:
                 "errors": [bool(f.error) for f in b.fighters],
                 "frames": b.frames,
             }
-            for b in recorded
+            for b in battles
         ],
     }
+
+
+def replay_page(data: dict) -> str:
     page = (Path(__file__).parent / "replay.html").read_text()
     text = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
     return page.replace("/*DATA*/null", text)
@@ -201,10 +203,13 @@ TEES = Game(
     speed="10,000 to 40,000 turns per second, depending on the opponents",
     advice=ADVICE,
     rl_advice=RL_ADVICE,
+    fight=fight,
     fight_all=fight_all,
     summary=summary,
     trace=trace,
     stat="Kills / deaths",
     show_stat=kills_and_deaths,
+    frame_rate=10,
+    page_data=page_data,
     replay_page=replay_page,
 )

@@ -74,7 +74,8 @@ class Gym:
     files: tuple[str, ...] = ()  # what the process may read besides Python itself
 
 
-def train(code: str, budget: Budget, gym: Gym) -> Training:
+def train(code: str, budget: Budget, gym: Gym, on_checkpoint=None) -> Training:
+    """`on_checkpoint(params, ticks_left)` is called whenever the learner saves."""
     setup = {
         "code": code,
         "libraries": LIBRARIES,
@@ -100,6 +101,8 @@ def train(code: str, budget: Budget, gym: Gym) -> Training:
         for message in _messages(process, start + budget.seconds + GRACE):
             if isinstance(message.get("checkpoint"), str):
                 params = message["checkpoint"]
+                if on_checkpoint and isinstance(message.get("left"), int):
+                    on_checkpoint(params, message["left"])
             elif "done" in message or "error" in message:
                 final = message
                 break

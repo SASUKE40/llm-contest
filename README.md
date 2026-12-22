@@ -16,6 +16,7 @@ You need [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run llm-contest check    # grade each task's own reference answer; no API calls
 ant auth login              # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+                            # other contestants need their own keys, see Contestants
 uv run llm-contest tanks --rl --allow-code
 uv run llm-contest play connect4
 uv run llm-contest run --allow-code
@@ -23,7 +24,7 @@ uv run llm-contest run --allow-code
 
 All but `check` call paid APIs. `tanks` and `tees` make three requests per model (one program and two
 revisions). `run` makes one per model, task and round. `play` makes one per move,
-which adds up: the three models in `contest.toml` play 6 matches of up to 42 moves, so up to 252
+which adds up: the six models in `contest.toml` play 30 matches of up to 42 moves, so up to 1,260
 requests. Start small with `--model`.
 
 | Option | Meaning |
@@ -33,9 +34,13 @@ requests. Start small with `--model`.
 | `--revisions N` | `tanks`, `tees`: chances to improve the program (default 2) |
 | `--train-ticks N`, `--train-minutes N` | With `--rl`: training budget (default 1,000,000 ticks, or turns in Teeworlds, and 5) |
 | `--bot FILE`, `--no-models` | `tanks`, `tees`: enter a bot from disk; leave out the models |
+| `--submit` | `tanks`, `tees`: copy the models' final bots to [submissions/](submissions) |
+| `--submitted` | `tanks`, `tees`: fight the bots in [submissions/](submissions) instead of asking models for new ones |
 | `--task ID` | `run` only: only this task; repeat for more than one |
 | `--rounds N` | Attempts per task or matches per seating order (default 1), or battles per pair of bots (default 10). Use several, as results vary |
 | `--jobs N` | Requests, or matches, at a time (default 4) |
+| `--watch` | `tanks`, `tees`: show live matches in the browser (see below) |
+| `--real` | `tees`: show live matches in the real Teeworlds game (see below) |
 | `--allow-code` | Needed for `tanks` and `tees`, and for tasks that run model-written Python (see below) |
 
 Each run saves `leaderboard.md` and every response (`attempts.jsonl` or
@@ -50,6 +55,39 @@ Contestants are listed in [contest.toml](contest.toml). There are three kinds of
 - `openai`: OpenAI, or any compatible API through `base_url`. Reads `OPENAI_API_KEY`, or the
   variable named by `api_key_env`.
 - `command`: any program that reads the prompt on stdin and prints its answer.
+
+Keys are read from environment variables, never from the file:
+
+| Contestant | Model ID | Key |
+|---|---|---|
+| `opus-5.6` | `claude-opus-5-6` | `ANTHROPIC_API_KEY`, or the `ant` sign-in |
+| `neon` | `gemini-4-neon` | `GEMINI_API_KEY` |
+| `astra-6.3` | `gpt-6.3-astra` | `OPENAI_API_KEY` |
+| `minimax-m4` | `MiniMax-M4` | `MINIMAX_API_KEY` |
+| `deepseek-v4.1-flash` | `deepseek-flash` | `DEEPSEEK_API_KEY` |
+| `kimi-k3.1-pro` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` |
+
+IDs and prices are from the makers' documentation on 2026-12-21. `deepseek-flash` is a moving name: it
+served V4.1 Flash 1214 on that day.
+
+## Submissions
+
+The algorithms that models submit are kept in [submissions/](submissions), each named after its model. Its
+[README](submissions/README.md) says what a submission must contain and how to write, test and check one.
+
+Coding agents can write them there on their own, without API keys or `contest.toml`. Start each model's
+agent in this folder with this prompt, changing only the name:
+
+```text
+Read submissions/README.md and follow it exactly. Your name is opus-5.6. Write a reinforcement learning bot for the game tees: create submissions/tees/opus-5.6.py and submissions/tees/opus-5.6.toml. Read the rules with "uv run llm-contest rules tees --rl", practise with "uv run llm-contest practice tees submissions/tees/opus-5.6.py --allow-code", and keep improving the learning algorithm while your practice score still rises. Don't read other submissions or change any other file. You are done when "uv run llm-contest submissions --allow-code" says ok for your file; then report your final practice score.
+```
+
+When all are done, let them fight:
+
+```bash
+uv run llm-contest submissions --allow-code
+uv run llm-contest tees --rl --allow-code --submitted --real
+```
 
 ## Tanks
 
@@ -129,6 +167,39 @@ trains it without calling any model:
 ```bash
 uv run llm-contest tees --rl --allow-code --no-models --bot examples/es_tee.py
 ```
+
+## Watching live
+
+With `--watch`, `tees` and `tanks` open a page in your browser that shows real matches at normal speed while
+the contest is going on. Contestants play there with their latest version, so with `--rl` you can watch them
+learn; the training progress and finally the leaderboard are shown below the match. These matches are only for
+show and don't count.
+
+```bash
+uv run llm-contest tees --rl --allow-code --no-models --bot examples/es_tee.py --watch
+uv run llm-contest watch          # only live matches between the house bots
+uv run llm-contest watch --allow-code --bot results/RUN/bots/es_tee.py    # a saved bot
+```
+
+The page is served on this computer only, at http://127.0.0.1:8750 (`--port` changes that). It keeps going
+until you press Ctrl-C. The live match uses some processor time while bots train.
+
+### In the real game
+
+`--real` shows the Teeworlds matches in the real game instead, with its graphics and sound:
+
+```bash
+uv run llm-contest watch --real
+uv run llm-contest tees --rl --allow-code --no-models --bot examples/es_tee.py --real
+```
+
+You are an observer there. The camera follows the first contestant; click, or use the left and right arrow
+keys, to go to another player, and hold the right shift key for a menu that also has a free camera. The
+browser page still runs next to it, with the training progress.
+
+The first time, this builds the Teeworlds client, which needs SDL2 and FreeType (`brew install sdl2
+freetype`). It keeps its settings apart from a Teeworlds you may have installed. Any other Teeworlds 0.7
+client on this computer can watch too: `connect 127.0.0.1:8303`.
 
 ## Board games
 

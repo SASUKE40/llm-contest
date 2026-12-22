@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from functools import cache
 
-from ..bots import Bots, Entrant
+from ..bots import Bots
 from ..config import ConfigError
 from ..game import Card
 
@@ -28,6 +28,7 @@ class Battle:
     map: str
     turns: int
     fighters: list[Fighter]
+    finished: bool = True  # False if on_frame ended it
     walls: list[str] = field(default_factory=list)  # the map's rows
     frames: list = field(default_factory=list)
 
@@ -50,29 +51,40 @@ def engine_files() -> dict:
         raise ConfigError(f"cannot build the Teeworlds engine: {e}") from None
 
 
-def fight(entrants: list[Entrant], seed: str, record: bool = False, files=None) -> Battle:
-    """Play one match. Only one can run in a process at a time; see fight_all."""
+def fight(entrants, seed: str, record: bool = False, files=None, on_frame=None) -> Battle:
+    """Play one match. Only one can run in a process at a time; see fight_all.
+
+    `on_frame(battle, frame)` is called with a picture of every turn, and may return False to stop.
+    """
     from .match import Match, parse
 
     match = Match(len(entrants), seed, files or engine_files())
-    frames = []
+    battle = Battle(seed, match.map, 0, [Fighter(e.name) for e in entrants])
+    if record or on_frame:
+        battle.walls = match.engine.map
     with Bots(entrants, [match.info(i) for i in range(match.players)], seed) as bots:
         while True:
-            if record:
-                frames.append(_frame(match))
             # With at most one working bot left, the result is known.
-            if match.over or bots.errors.count("") < 2:
+            over = match.over or bots.errors.count("") < 2
+            if record or on_frame:
+                frame = _frame(match)
+                if record:
+                    battle.frames.append(frame)
+                if on_frame and not on_frame(battle, frame) and not over:
+                    battle.finished = False
+                    break
+            if over:
                 break
             views = {i: match.view(i) for i, error in enumerate(bots.errors) if not error}
             match.step(bots.ask(views, parse))
         errors = bots.errors
     points = match.points({i for i, e in enumerate(errors) if e})
-    fighters = [
+    battle.turns = match.turn
+    battle.fighters = [
         Fighter(e.name, p, *s, error)
         for e, p, s, error in zip(entrants, points, match.engine.scores(), errors, strict=True)
     ]
-    walls = match.engine.map if record else []
-    return Battle(seed, match.map, match.turn, fighters, walls, frames)
+    return battle
 
 
 def fight_all(card: Card, jobs: int = 1, on_done=None) -> list[Battle]:

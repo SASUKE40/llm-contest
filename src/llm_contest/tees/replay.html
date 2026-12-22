@@ -37,7 +37,7 @@
   <ul id="tees"></ul>
 </main>
 <script>
-const DATA = /*DATA*/null;
+let DATA = /*DATA*/null;
 const COLORS = ["#5aa9ff", "#ff8a4c", "#5fd38d", "#e96bb0", "#f2cc4d", "#a78bfa", "#4fd1d1", "#ff6b6b"];
 const WEAPONS = ["", "hammer", "gun", "shotgun", "grenade", "laser", "ninja"];
 const PICKUPS = { health: "#ff6b6b", armor: "#9db4c8", shotgun: "#d9a066", grenade: "#e0574f", laser: "#7f9cff" };
@@ -127,7 +127,7 @@ function draw() {
 
   $("tick").textContent = `${(n / 10).toFixed(1)} s`;
   $("seek").value = n;
-  const over = n === end, best = Math.max(...battle.points);
+  const over = n === end && !battle.live, best = Math.max(...battle.points);
   tees.forEach((t, i) => {
     let state = `${points(scores[i])}, ` + (t ? `${t[4]} health, ${t[5]} armor, ${WEAPONS[t[3]]}` : "dead");
     if (over) {
@@ -143,13 +143,13 @@ function draw() {
 function loop(now) {
   if (playing) {
     at += Math.min(100, now - last) / 1000 * 10 * $("speed").value;   // 10 turns a second
-    if (at >= battle.frames.length - 1) { at = battle.frames.length - 1; setPlaying(false); }
+    if (at >= battle.frames.length - 1) { at = battle.frames.length - 1; if (!battle.live) setPlaying(false); }
     draw();
   }
   last = now; requestAnimationFrame(loop);
 }
 $("pick").onchange = e => load(+e.target.value);
-$("play").onclick = () => { if (!playing && at >= battle.frames.length - 1) at = 0; setPlaying(!playing); };
+$("play").onclick = () => { if (!playing && !battle.live && at >= battle.frames.length - 1) at = 0; setPlaying(!playing); };
 $("seek").oninput = e => { at = +e.target.value; setPlaying(false); draw(); };
 load(0); requestAnimationFrame(loop);
 </script>

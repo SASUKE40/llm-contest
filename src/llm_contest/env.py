@@ -31,7 +31,8 @@ class BaseEnv:
         self.lines.append(" ".join(map(str, values))[:300])
 
     def save(self, params) -> None:
-        self._send({"checkpoint": base64.b64encode(pickle.dumps(params)).decode()})
+        text = base64.b64encode(pickle.dumps(params)).decode()
+        self._send({"checkpoint": text, "left": self.ticks_left})
 
     def _check(self) -> None:
         if self.ticks_left <= 0 or self.seconds_left <= 0:

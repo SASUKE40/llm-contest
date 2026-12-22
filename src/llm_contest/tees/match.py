@@ -51,11 +51,12 @@ class Match:
         if self.map not in MAPS:
             raise ValueError(f"unknown map {self.map!r}, choose from: {', '.join(MAPS)}")
         number = rng.getrandbits(64)
-        if self.map in _engines:
-            self.engine = _engines[self.map]
+        key = files["library"], self.map
+        if key in _engines:
+            self.engine = _engines[key]
             self.engine.reset(number, players)
         else:
-            self.engine = _engines[self.map] = Engine(
+            self.engine = _engines[key] = Engine(
                 self.map, players, number, files["library"], files["maps"][self.map]
             )
         self.players, self.turns, self.turn = players, turns, 0

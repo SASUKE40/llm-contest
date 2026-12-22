@@ -26,11 +26,13 @@ class Battle:
     seed: str
     ticks: int
     fighters: list[Fighter]
+    finished: bool = True  # False if on_frame ended it
     walls: list[tuple[float, ...]] = field(default_factory=list)
     frames: list = field(default_factory=list)
 
 
-def fight(entrants: list[Entrant], seed: str, record: bool = False) -> Battle:
+def fight(entrants: list[Entrant], seed: str, record: bool = False, on_frame=None) -> Battle:
+    """`on_frame(battle, frame)` is called for every recorded picture, and may return False to stop."""
     arena = Arena(len(entrants), seed)
     battle = Battle(seed, 0, [Fighter(e.name) for e in entrants])
     battle.walls = [(w.x, w.y, w.w, w.h) for w in arena.walls]
@@ -39,8 +41,13 @@ def fight(entrants: list[Entrant], seed: str, record: bool = False) -> Battle:
             for tank, error in zip(arena.tanks, bots.errors, strict=True):
                 if error and tank.alive:
                     arena.kill(tank, "error")
-            if record and (arena.tick % 2 == 0 or arena.over):
-                battle.frames.append(_frame(arena))
+            if (record or on_frame) and (arena.tick % 2 == 0 or arena.over):
+                frame = _frame(arena)
+                if record:
+                    battle.frames.append(frame)
+                if on_frame and not on_frame(battle, frame) and not arena.over:
+                    battle.finished = False
+                    break
             if arena.over:
                 break
             views = {i: arena.view(t) for i, t in enumerate(arena.tanks) if t.alive}

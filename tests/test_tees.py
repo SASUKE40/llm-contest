@@ -2,6 +2,7 @@ import json
 import math
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -253,8 +254,34 @@ def test_models_write_improve_and_fight(tmp_path, monkeypatch, capsys, rl):
     assert ("| Tee | Untrained | Trained | Turns |" in text) is rl
     (folder,) = out.iterdir()
     page = (folder / "replay.html").read_text()
-    data = json.loads(re.search(r"const DATA = (.*);\n", page)[1])
+    data = json.loads(re.search(r"let DATA = (.*);\n", page)[1])
     assert page.count("</script>") == 1
     assert set(data["maps"]) == {b["map"] for b in data["battles"]}
     assert '"frames"' not in (folder / "battles.jsonl").read_text()
     assert np.isfinite(data["battles"][0]["points"]).all()
+
+
+def test_the_real_game_shows_the_same_kind_of_match():
+    pytest.importorskip("teeunit.lockstep.live")
+    from llm_contest.live import Live
+    from llm_contest.tees.stage import Stage
+
+    stage = Stage(8395)
+    frames = []
+
+    def on_frame(battle, frame):
+        frames.append(frame)
+        return len(frames) < 12
+
+    start = time.monotonic()
+    battle = stage.fight(TEES.house_bots(), "stage", on_frame=on_frame)
+    assert not battle.finished and len(battle.walls) > 10
+    assert time.monotonic() - start > 1.8  # warm-up and 11 turns at 10 per second
+    assert all(len(tees) == 3 for tees, *_ in frames)
+
+    live = Live(TEES, 0, stage)  # it plays its matches there, and closes it
+    try:
+        assert live._started.wait(20)
+        assert live._match["battles"][0]["tees"] == [b.name for b in TEES.house_bots()]
+    finally:
+        live.close()

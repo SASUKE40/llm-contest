@@ -30,10 +30,13 @@ class Game:
     advice: str
     rl_advice: str
 
-    # Battles have seed and fighters; fighters have name, points and error.
+    # Battles have seed, fighters, frames and finished; fighters have name, points and error.
+    fight: Callable[..., object]  # (entrants, seed, on_frame=None), one battle in this process
     fight_all: Callable[..., list]  # (card, jobs=1, on_done=None), in the order of the card
     summary: Callable[[object], str]  # one line of the practice report, about the first fighter
     trace: Callable[[object], str]
     stat: str  # a column of the leaderboard
     show_stat: Callable[[list], str]  # its value for these fighters
-    replay_page: Callable[[list], str]
+    frame_rate: int  # frames per second at normal speed
+    page_data: Callable[[list], dict]  # what the replay page draws
+    replay_page: Callable[[dict], str]

@@ -104,6 +104,10 @@ class Submission:
         return max(order, key=lambda i: (self.versions[i].score or 0.0, i), default=None)
 
 
+def no_show(bot: Entrant, note: str = "") -> None:
+    """Used when nobody is watching."""
+
+
 def practise(bot: Entrant, game: Game) -> tuple[float, str]:
     card = [
         ([bot, rival], f"practice-{i}", True)
@@ -115,12 +119,18 @@ def practise(bot: Entrant, game: Game) -> tuple[float, str]:
     return score, _report(battles, score, game)
 
 
-def build(name: str, code: str, budget: Budget | None, game: Game) -> Version:
+def build(name: str, code: str, budget: Budget | None, game: Game, show=no_show) -> Version:
     """Train the program if there is a training budget, then test it."""
+    show(Entrant(name, code, learner=budget is not None), f"{name}: a new program")
     if budget is None:
         bot = Entrant(name, code)
         return Version(bot, *practise(bot, game))
-    result = train(code, budget, game.gym())
+
+    def on_checkpoint(params: str, left: int) -> None:
+        done = f"{budget.ticks - left:,} of {budget.ticks:,} {game.unit}"
+        show(Entrant(name, code, learner=True, params=params), f"{name}: trained {done}")
+
+    result = train(code, budget, game.gym(), on_checkpoint)
     bot = Entrant(name, code, learner=True, params=result.params)
     untrained, _ = practise(replace(bot, params=None), game)
     lines = [
@@ -151,31 +161,36 @@ def _report(battles: list, score: float, game: Game) -> str:
     return "\n".join(lines)
 
 
+def rules(game: Game, budget: Budget | None) -> tuple[str, str]:
+    """What an author has to know, and some advice. With a training budget it is about learners."""
+    if budget is None:
+        return game.intro + game.rules + PROGRAM, game.advice
+    program = RL_PROGRAM.format(
+        ticks=budget.ticks,
+        seconds=budget.seconds,
+        unit=game.unit,
+        speed=game.speed,
+        piece=game.piece,
+        env=game.env,
+    )
+    return game.rl_intro + game.rules + program, game.rl_advice
+
+
 def develop(
     model: Model,
     revisions: int,
     game: Game,
     budget: Budget | None = None,
     say: Callable[[str], None] = lambda s: None,
+    show: Callable[[Entrant, str], None] = no_show,
 ) -> Submission:
     """Ask for a program, then for improvements. With a training budget it must be a learner."""
     sub = Submission(model.name)
-    if budget:
-        program = RL_PROGRAM.format(
-            ticks=budget.ticks,
-            seconds=budget.seconds,
-            unit=game.unit,
-            speed=game.speed,
-            piece=game.piece,
-            env=game.env,
-        )
-        rules, advice = game.rl_intro + game.rules + program, game.rl_advice
-    else:
-        rules, advice = game.intro + game.rules + PROGRAM, game.advice
+    text, advice = rules(game, budget)
     for i in range(revisions + 1):
         if sub.versions:
             last, best = sub.versions[-1], sub.best
-            prompt = rules + NEXT.format(
+            prompt = text + NEXT.format(
                 version=len(sub.versions),
                 code=last.bot.code,
                 report=last.report,
@@ -183,7 +198,7 @@ def develop(
                 best_version=best + 1,
             )
         else:
-            prompt = rules + FIRST.format(revisions=revisions - i, advice=advice)
+            prompt = text + FIRST.format(revisions=revisions - i, advice=advice)
         start = time.monotonic()
         try:
             reply = ask(model, prompt)
@@ -203,7 +218,7 @@ def develop(
             continue
         if budget:
             say(f"{model.name}: training version {len(sub.versions) + 1}")
-        version = build(model.name, code, budget, game)
+        version = build(model.name, code, budget, game, show)
         sub.versions.append(version)
         was = "" if version.untrained is None else f", {version.untrained:.2f} before training"
         say(f"{model.name}: version {len(sub.versions)} scores {version.score:.2f}{was}")

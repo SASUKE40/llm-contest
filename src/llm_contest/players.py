@@ -7,7 +7,7 @@ from functools import lru_cache
 
 from .config import Model
 
-TIMEOUT = 600
+TIMEOUT = 1200  # seconds; thinking about a whole program takes long
 
 
 @dataclass(frozen=True)

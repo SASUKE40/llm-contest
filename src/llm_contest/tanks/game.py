@@ -158,8 +158,8 @@ def accuracy(fighters: list) -> str:
     return f"{100 * sum(f.hits for f in fighters) / shots:.0f}%" if shots else "–"
 
 
-def replay_page(battles: list[Battle]) -> str:
-    data = {
+def page_data(battles: list[Battle]) -> dict:
+    return {
         "width": a.WIDTH,
         "height": a.HEIGHT,
         "radius": a.RADIUS,
@@ -172,10 +172,12 @@ def replay_page(battles: list[Battle]) -> str:
                 "walls": [[round(v) for v in w] for w in b.walls],
                 "frames": b.frames,
             }
-            for b in sorted(battles, key=lambda b: -len(b.fighters))
-            if b.frames
+            for b in battles
         ],
     }
+
+
+def replay_page(data: dict) -> str:
     page = (Path(__file__).parent / "replay.html").read_text()
     text = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
     return page.replace("/*DATA*/null", text)
@@ -197,10 +199,13 @@ TANKS = Game(
     speed="50,000 ticks per second",
     advice=ADVICE,
     rl_advice=RL_ADVICE,
+    fight=fight,
     fight_all=fight_all,
     summary=summary,
     trace=trace,
     stat="Accuracy",
     show_stat=accuracy,
+    frame_rate=30,
+    page_data=page_data,
     replay_page=replay_page,
 )
