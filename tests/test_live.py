@@ -29,11 +29,10 @@ def events(url):
 @pytest.fixture
 def show(monkeypatch):
     monkeypatch.setattr(live, "PAUSE", 0.05)
-    monkeypatch.setattr(live, "MIN_SHOWN", 0.05)
     made = []
 
-    def start(game=FAST):
-        made.append(Live(game))
+    def start(game=FAST, **options):
+        made.append(Live(game, **options))
         return made[-1]
 
     yield start
@@ -57,20 +56,45 @@ def test_matches_arrive_frame_by_frame(show):
     assert seen[0] == "start" and frames > 50
 
 
-def test_the_latest_version_plays_and_old_matches_are_cut_short(show):
+def test_a_contestant_replaces_the_house_bots_at_once(show):
     # At normal speed a match takes much longer than this test.
-    stage, versions = show(TANKS), 0
+    stage, shown = show(TANKS), False
     for name, data in events(stage.url):
         if name == "start":
-            tanks = data["battles"][0]["tanks"]
-            if versions:
-                assert tanks == ["me", "house-sniper"]
-            if versions == 3:
+            if shown:
+                assert data["battles"][0]["tanks"] == ["me", "house-sniper"]
                 break
-            versions += 1
-            stage.show(Entrant("me", IDLE), f"me: version {versions}")
+            stage.show(Entrant("me", IDLE))
+            shown = True
+
+
+def test_newer_versions_wait_for_the_end_of_the_match(show):
+    stage, seen, versions = show(), [], 0
+    stage.show(Entrant("me", IDLE))
+    for name, data in events(stage.url):
+        if name == "start":
+            seen.append(name)
+            if data["battles"][0]["tanks"] == ["me", "house-sniper"]:
+                versions += 1
+                if versions == 3:
+                    break
+                stage.show(Entrant("me", IDLE), f"me: version {versions}")
+                seen = ["start"]
+        elif name == "end":
+            seen.append(name)
         elif name == "status":
             assert len(data["lines"]) <= 1  # a newer note about the same bot replaces the old one
+    assert seen == ["start", "end", "start"]
+
+
+def test_contestants_can_play_without_the_house_bot(show):
+    stage = show(house=False)
+    stage.show(Entrant("me", IDLE))
+    stage.show(Entrant("you", IDLE))
+    for name, data in events(stage.url):
+        if name == "start" and "me" in data["battles"][0]["tanks"]:
+            assert data["battles"][0]["tanks"] == ["me", "you"]
+            break
 
 
 def test_a_broken_bot_does_not_stop_the_show(show):
@@ -125,3 +149,21 @@ def test_a_contest_can_be_watched(tmp_path, monkeypatch, capsys):
     assert statuses[1][0] and "of 3,000 ticks" in statuses[1][1]
     assert statuses[-1] == (True, "learner: the final version")
     assert "| Rank | Tank |" in stages[0]._status["table"]
+
+
+def test_a_contest_without_the_house_bot(tmp_path, monkeypatch, capsys):
+    argv = ["llm-contest", "tanks", "--allow-code", "--no-models", "--no-house", "--rounds", "1"]
+    argv += ["--out", str(tmp_path / "out")]
+    for name in ("me", "you"):
+        (tmp_path / f"{name}.py").write_text(IDLE)
+        argv += ["--bot", str(tmp_path / f"{name}.py")]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as done:
+        cli.main()
+    board = capsys.readouterr().out
+    assert done.value.code == 0 and "| me |" in board and "house-" not in board
+
+    monkeypatch.setattr(sys, "argv", argv[:-2])
+    with pytest.raises(SystemExit) as done:
+        cli.main()
+    assert "enter 2 to" in str(done.value.code)

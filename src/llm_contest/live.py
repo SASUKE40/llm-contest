@@ -13,31 +13,32 @@ from pathlib import Path
 from .bots import Entrant
 from .game import Game
 
-MIN_SHOWN = 20.0  # seconds before a newer version of a bot may cut a match short
 PAUSE = 4.0  # seconds to look at the result
 
 
 class Live:
     """A local web page with an endless series of real-time matches between the latest bots.
 
-    Before there are contestants, the house bots play. A stage also shows the matches elsewhere: it
-    has its own fight(), frame_rate, rest() and close().
+    Before there are contestants, the house bots play. After that every match is played to the end, and
+    newer versions join the next one. Without `house`, contestants only meet each other. A stage also
+    shows the matches elsewhere: it has its own fight(), frame_rate, rest() and close().
     """
 
-    def __init__(self, game: Game, port: int = 0, stage=None):
+    def __init__(self, game: Game, port: int = 0, stage=None, house: bool = True):
         self.stage = stage
+        self.house = house
         if stage:
             game = replace(game, fight=stage.fight, frame_rate=stage.frame_rate)
         self.game = game
         self._bots: dict[str, Entrant] = {}
-        self._changed = threading.Event()  # a bot is newer than the one being shown
+        self._changed = threading.Event()  # there is a new version of a bot
         self._closed = threading.Event()
         self._started = threading.Event()
         self._lock = threading.Lock()  # for everything below
         self._clients: set[queue.SimpleQueue] = set()
         self._match: dict | None = None  # what the page needs to draw the current match so far
         self._status = {"lines": deque(maxlen=6), "table": ""}
-        self._due = self._since = self._least = 0.0
+        self._due = 0.0
 
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler(self))
         self._server.daemon_threads = True
@@ -84,17 +85,19 @@ class Live:
             self._changed.clear()
             house = self.game.house_bots()
             bots = list(self._bots.values())
-            # The house bots only fill the time until there is a contestant.
-            self._least = MIN_SHOWN if bots else 0.0
-            bots = [*bots, *(b for b in house if b.name == self.game.baseline)] if bots else house
+            if self.house and bots:
+                bots += [b for b in house if b.name == self.game.baseline]
+            # The house bots only fill the time until the contestants can play.
+            filler = len(bots) < 2
+            if filler:
+                bots = house
             first = True
 
-            def on_frame(battle, frame) -> bool:
+            def on_frame(battle, frame, filler=filler) -> bool:
                 nonlocal first
                 self._frame(battle, frame, first)
                 first = False
-                outdated = self._changed.is_set() and time.monotonic() > self._since + self._least
-                return not (outdated or self._closed.is_set())
+                return not (filler and self._changed.is_set() or self._closed.is_set())
 
             try:
                 battle = self.game.fight(list(bots), f"live-{number}", on_frame=on_frame)
@@ -118,7 +121,7 @@ class Live:
     def _frame(self, battle, frame, first: bool) -> None:
         now = time.monotonic()
         if first:
-            self._since = self._due = now
+            self._due = now
         self._due = max(self._due, now - 0.2)  # after a hiccup, do not race to catch up
         self._closed.wait(max(0.0, self._due - now))
         self._due += 1 / self.game.frame_rate

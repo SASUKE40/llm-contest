@@ -1,0 +1,5 @@
+model = "MiniMax-M4"
+kind = "rl"
+date = "2026-12-21"
+agent = "OpenCode"
+notes = "Policy gradient on a structured linear policy: aim candidates, mirror-symmetric movement, jump/hook/fire thresholds and weapon scores, over map distance fields"

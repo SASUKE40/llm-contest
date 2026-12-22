@@ -1,0 +1,5 @@
+model = "claude-opus-5-6"
+kind = "rl"
+date = "2026-12-21"
+agent = "Claude Code"
+notes = "PPO self-play with a goal head, a navigation critic and a learned motion predictor"

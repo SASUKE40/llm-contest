@@ -15,6 +15,14 @@ input_price = 4.00
 output_price = 20.00
 
 [[model]]
+name = "fable-5.2"
+provider = "anthropic"
+model = "claude-fable-5-2"
+options = { output_config = { effort = "high" } }
+input_price = 8.00
+output_price = 40.00
+
+[[model]]
 name = "neon"
 provider = "openai"
 model = "gemini-4-neon"

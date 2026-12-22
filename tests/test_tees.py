@@ -3,6 +3,8 @@ import math
 import re
 import sys
 import time
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -285,3 +287,33 @@ def test_the_real_game_shows_the_same_kind_of_match():
         assert live._match["battles"][0]["tees"] == [b.name for b in TEES.house_bots()]
     finally:
         live.close()
+
+
+def test_a_match_on_another_official_map(tmp_path, monkeypatch, capsys):
+    # Not the house bots: they need too long to find their way on a map this large.
+    card = [([IDLE, replace(IDLE, name="other")], "elsewhere", True)]
+    battle = replace(TEES, fight_all=partial(TEES.fight_all, map="ctf5")).fight_all(card)[0]
+    assert battle.map == "ctf5" and battle.turns == 600 and len(battle.walls) > 20
+    assert not any(f.error for f in battle.fighters)
+
+    argv = ["llm-contest", "tees", "--allow-code", "--no-models", "--map", "nowhere"]
+    argv += ["--bot", "examples/es_tee.py", "--out", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as done:
+        cli.main()
+    assert "unknown map 'nowhere'" in str(done.value.code) and not list(tmp_path.iterdir())
+
+
+def test_capture_the_flag():
+    seen = []
+    four = [replace(IDLE, name=str(i)) for i in range(4)]
+    done = fight(four, "flags", map="ctf5", ctf=True, on_frame=lambda b, f: seen.append(f) or True)
+    assert done.finished and [f.points for f in done.fighters] == [0.5] * 4
+    teams = seen[-1][5]
+    assert teams["sides"] == [0, 1, 0, 1] and teams["scores"] == [0, 0]
+    red, blue = teams["flags"]
+    assert red[0] < blue[0] and red[2] == blue[2] == -1
+    # Teammates are left out of a player's view, and the next deathmatch is an ordinary one.
+    flags = Match(4, "flags", battle.with_map(engine_files(), "ctf5"), "ctf5", ctf=True)
+    assert {t["id"] for i in (0, 2) for t in flags.view(i)["others"]} <= {1, 3}
+    assert match(4).sides is None

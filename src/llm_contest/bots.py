@@ -152,13 +152,15 @@ def _collect(waiting: dict[int, _Process], limit: float) -> dict[int, dict]:
 class Bots:
     """All bots of one battle. A bot that breaks a rule gets an error and is not asked again."""
 
-    def __init__(self, entrants: list[Entrant], infos: list[dict], seed: str):
+    def __init__(
+        self, entrants: list[Entrant], infos: list[dict], seed: str, load_limit: float = LOAD_LIMIT
+    ):
         self.errors = [""] * len(entrants)
         self._processes: list[_Process] = []
         try:
             for i, (e, info) in enumerate(zip(entrants, infos, strict=True)):
                 self._processes.append(_Process(e, info, f"{seed}-{i}"))
-            for i, reply in _collect(dict(enumerate(self._processes)), LOAD_LIMIT).items():
+            for i, reply in _collect(dict(enumerate(self._processes)), load_limit).items():
                 self._processes[i].used = 0.0
                 if "ready" not in reply:
                     self.errors[i] = str(reply.get("error", "the bot sent invalid data"))

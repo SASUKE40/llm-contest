@@ -5,9 +5,11 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from functools import cache
 
-from ..bots import Bots
+from ..bots import LOAD_LIMIT, Bots
 from ..config import ConfigError
 from ..game import Card
+
+PATIENCE = 6  # times as long to start up on a chosen map, which can be ten times larger
 
 
 @dataclass
@@ -51,18 +53,40 @@ def engine_files() -> dict:
         raise ConfigError(f"cannot build the Teeworlds engine: {e}") from None
 
 
-def fight(entrants, seed: str, record: bool = False, files=None, on_frame=None) -> Battle:
+def with_map(files: dict, name: str | None) -> dict:
+    """Add one of the other official maps, which are not in the draw."""
+    if name is None or name in files["maps"]:
+        return files
+    from teeunit.lockstep import build
+
+    maps = build.maps()
+    if name not in maps:
+        raise ConfigError(f"unknown map {name!r}, choose from: {', '.join(maps)}")
+    return files | {"maps": files["maps"] | {name: str(maps[name])}}
+
+
+def fight(
+    entrants,
+    seed: str,
+    record: bool = False,
+    files=None,
+    on_frame=None,
+    map: str | None = None,
+    ctf: bool = False,
+) -> Battle:
     """Play one match. Only one can run in a process at a time; see fight_all.
 
+    Without `map`, the seed draws one of the small ones.
     `on_frame(battle, frame)` is called with a picture of every turn, and may return False to stop.
     """
     from .match import Match, parse
 
-    match = Match(len(entrants), seed, files or engine_files())
+    match = Match(len(entrants), seed, with_map(files or engine_files(), map), map, ctf=ctf)
     battle = Battle(seed, match.map, 0, [Fighter(e.name) for e in entrants])
     if record or on_frame:
         battle.walls = match.engine.map
-    with Bots(entrants, [match.info(i) for i in range(match.players)], seed) as bots:
+    infos = [match.info(i) for i in range(match.players)]
+    with Bots(entrants, infos, seed, LOAD_LIMIT * (PATIENCE if map else 1)) as bots:
         while True:
             # With at most one working bot left, the result is known.
             over = match.over or bots.errors.count("") < 2
@@ -87,12 +111,12 @@ def fight(entrants, seed: str, record: bool = False, files=None, on_frame=None) 
     return battle
 
 
-def fight_all(card: Card, jobs: int = 1, on_done=None) -> list[Battle]:
+def fight_all(card: Card, jobs: int = 1, on_done=None, map: str | None = None) -> list[Battle]:
     """The game keeps its state in globals, so parallel matches need their own processes."""
-    files = engine_files()
+    files = with_map(engine_files(), map)
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(min(jobs, len(card)), mp_context=context) as pool:
-        futures = [pool.submit(fight, *entry, files) for entry in card]
+        futures = [pool.submit(fight, *entry, files, map=map) for entry in card]
         try:
             for done, future in enumerate(as_completed(futures), 1):
                 future.result()
@@ -123,4 +147,9 @@ def _frame(match) -> list:
     shots = [[s["weapon"], round(s["x"]), round(s["y"])] for s in view["shots"]]
     beams = [[round(b[k]) for k in ("x", "y", "to_x", "to_y")] for b in view["lasers"]]
     pickups = [[p["kind"], round(p["x"]), round(p["y"])] for p in view["pickups"]]
-    return [tees, shots, beams, pickups, [s.score for s in match.engine.scores()]]
+    frame = [tees, shots, beams, pickups, [s.score for s in match.engine.scores()]]
+    if match.sides:
+        teams = match.engine.teams()
+        flags = [[f.x, f.y, f.carrier] for f in teams.flags]
+        frame.append({"scores": teams.scores, "sides": match.sides, "flags": flags})
+    return frame
