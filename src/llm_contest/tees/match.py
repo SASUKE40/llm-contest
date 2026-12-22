@@ -41,24 +41,31 @@ def parse(action) -> dict | None:
 
 
 class Match:
-    """`files` says where the engine's library and maps are."""
+    """`files` says where the engine's library and maps are.
 
-    def __init__(self, players: int, seed: str, files: dict, map=None, turns=TURNS):
+    With `ctf` it is capture the flag, on a map with flags, and a player does not see its teammates.
+    Bots written for the deathmatch would only shoot at them.
+    """
+
+    def __init__(self, players: int, seed: str, files: dict, map=None, turns=TURNS, ctf=False):
         if not 2 <= players <= MAX_TEES:
             raise ValueError(f"a match has 2 to {MAX_TEES} tees")
         rng = random.Random(seed)
         self.map = rng.choice(MAPS) if map is None else map
-        if self.map not in MAPS:
-            raise ValueError(f"unknown map {self.map!r}, choose from: {', '.join(MAPS)}")
+        if self.map not in files["maps"]:
+            known = ", ".join(files["maps"])
+            raise ValueError(f"unknown map {self.map!r}, choose from: {known}")
         number = rng.getrandbits(64)
-        key = files["library"], self.map
+        key = files["library"], self.map, ctf
         if key in _engines:
             self.engine = _engines[key]
             self.engine.reset(number, players)
         else:
+            options = {"ctf": True} if ctf else {}
             self.engine = _engines[key] = Engine(
-                self.map, players, number, files["library"], files["maps"][self.map]
+                self.map, players, number, files["library"], files["maps"][self.map], **options
             )
+        self.sides = self.engine.teams().players if ctf else None
         self.players, self.turns, self.turn = players, turns, 0
         for _ in range(WARM_UP):
             tumble = [
@@ -85,6 +92,9 @@ class Match:
     def view(self, player: int) -> dict:
         view = self.engine.view(player)
         del view["tick"]
+        if self.sides:
+            mine = self.sides[player]
+            view["others"] = [t for t in view["others"] if self.sides[t["id"]] != mine]
         view["turn"] = self.turn
         view["scores"] = [s._asdict() for s in self.engine.scores()]
         return view
@@ -100,7 +110,13 @@ class Match:
         self.turn += 1
 
     def points(self, broken=()) -> list[float]:
-        """The share of rivals each player beat; a tie counts half. Broken bots come last."""
+        """The share of rivals each player beat; a tie counts half. Broken bots come last.
+
+        In capture the flag the winning team gets 1 and the other 0, or both a half.
+        """
+        if self.sides:
+            mine = self.engine.teams().scores
+            return [(mine[s] > mine[1 - s]) + (mine[s] == mine[1 - s]) / 2 for s in self.sides]
         keys = [
             (i not in broken, 0 if i in broken else s.score)
             for i, s in enumerate(self.engine.scores())

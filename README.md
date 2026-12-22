@@ -24,7 +24,7 @@ uv run llm-contest run --allow-code
 
 All but `check` call paid APIs. `tanks` and `tees` make three requests per model (one program and two
 revisions). `run` makes one per model, task and round. `play` makes one per move,
-which adds up: the six models in `contest.toml` play 30 matches of up to 42 moves, so up to 1,260
+which adds up: the seven models in `contest.toml` play 42 matches of up to 42 moves, so up to 1,764
 requests. Start small with `--model`.
 
 | Option | Meaning |
@@ -39,6 +39,8 @@ requests. Start small with `--model`.
 | `--task ID` | `run` only: only this task; repeat for more than one |
 | `--rounds N` | Attempts per task or matches per seating order (default 1), or battles per pair of bots (default 10). Use several, as results vary |
 | `--jobs N` | Requests, or matches, at a time (default 4) |
+| `--map NAME` | `tees`: play the live matches and the league on this official Teeworlds map, such as `ctf5`, instead of the five small ones. The rules stay deathmatch, and learners still train on the small ones |
+| `--no-house` | `tanks`, `tees`: leave out the house bot, so that only the contestants play |
 | `--watch` | `tanks`, `tees`: show live matches in the browser (see below) |
 | `--real` | `tees`: show live matches in the real Teeworlds game (see below) |
 | `--allow-code` | Needed for `tanks` and `tees`, and for tasks that run model-written Python (see below) |
@@ -61,6 +63,7 @@ Keys are read from environment variables, never from the file:
 | Contestant | Model ID | Key |
 |---|---|---|
 | `opus-5.6` | `claude-opus-5-6` | `ANTHROPIC_API_KEY`, or the `ant` sign-in |
+| `fable-5.2` | `claude-fable-5-2` | `ANTHROPIC_API_KEY`, or the `ant` sign-in |
 | `neon` | `gemini-4-neon` | `GEMINI_API_KEY` |
 | `astra-6.3` | `gpt-6.3-astra` | `OPENAI_API_KEY` |
 | `minimax-m4` | `MiniMax-M4` | `MINIMAX_API_KEY` |
@@ -172,14 +175,20 @@ uv run llm-contest tees --rl --allow-code --no-models --bot examples/es_tee.py
 
 With `--watch`, `tees` and `tanks` open a page in your browser that shows real matches at normal speed while
 the contest is going on. Contestants play there with their latest version, so with `--rl` you can watch them
-learn; the training progress and finally the leaderboard are shown below the match. These matches are only for
-show and don't count.
+learn. Every match is played to the end, and newer versions join the next one. The training progress and
+finally the leaderboard are shown below the match. These matches are only for show and don't count.
 
 ```bash
 uv run llm-contest tees --rl --allow-code --no-models --bot examples/es_tee.py --watch
 uv run llm-contest watch          # only live matches between the house bots
 uv run llm-contest watch --allow-code --bot results/RUN/bots/es_tee.py    # a saved bot
+uv run llm-contest watch --ctf --real --map ctf1    # two teams, capture the flag
 ```
+
+`--ctf` is only for watching, and needs a teeunit whose `Engine` has the `ctf` option. Bots join the red and the
+blue team in turn and don't see their teammates. The contest's rules don't mention flags, so bots written for
+it take one only by accident. Maps like `ctf5` are up to ten times larger than the contest's: the house bots
+are too slow for it, and others may be too.
 
 The page is served on this computer only, at http://127.0.0.1:8750 (`--port` changes that). It keeps going
 until you press Ctrl-C. The live match uses some processor time while bots train.

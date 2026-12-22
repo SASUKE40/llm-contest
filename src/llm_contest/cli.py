@@ -5,8 +5,9 @@ import sys
 import threading
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from .bots import Entrant
@@ -20,7 +21,7 @@ from .live import Live
 from .sandbox import sandboxed
 from .submissions import entries, find, kind_of, problems, submit
 from .tanks.game import TANKS
-from .tees.battle import engine_files
+from .tees.battle import engine_files, with_map
 from .tees.game import TEES
 from .tees.stage import Stage
 from .tournament import game_markdown, run_tournament, schedule
@@ -148,14 +149,31 @@ def folder_of(game: Game) -> str:
     return f"{game.piece}s"
 
 
+def on_map(args, game: Game) -> Game:
+    """The game with every match on the map that the user chose, if any."""
+    if args.map is None:
+        return game
+    if game is not TEES:
+        raise ConfigError("--map is only for tees")
+    with_map(engine_files(), args.map)  # an unknown map shows before anything is paid for
+    return replace(
+        game,
+        fight=partial(game.fight, map=args.map),
+        fight_all=partial(game.fight_all, map=args.map),
+    )
+
+
 def go_live(args, game: Game) -> Live:
-    stage = None
+    arena, stage = on_map(args, game), None
+    ctf = getattr(args, "ctf", False)  # only for watching
+    if ctf:
+        arena = replace(arena, fight=partial(arena.fight, ctf=True))
     if args.real:
         if game is not TEES:
             raise ConfigError("--real is only for tees")
-        stage = Stage(args.game_port)
+        stage = Stage(args.game_port, args.map, ctf)
     try:
-        live = Live(game, args.port, stage)
+        live = Live(arena, args.port, stage, not args.no_house)
     except OSError as e:
         raise ConfigError(f"cannot open port {args.port} for the live view: {e}") from None
     print(f"Watch live at {live.url}", flush=True)
@@ -182,11 +200,18 @@ def cmd_watch(args) -> int:
     game = GAMES_WITH_BOTS[args.game]
     if args.bot:
         need_code_permission(args)
+    if args.ctf:
+        args.map = args.map or "ctf5"
+        if game is not TEES or not args.map.startswith("ctf"):
+            raise ConfigError("--ctf is only for tees, on one of the maps ctf1 to ctf8")
     if args.game == "tees":
         engine_files()
-    names = [path.stem for path in args.bot] + [game.baseline]
+    names = [path.stem for path in args.bot] + [game.baseline] * (not args.no_house)
     if len(set(names)) != len(names) or len(names) > game.max_players:
-        raise ConfigError(f"give up to {game.max_players - 1} bots with different names")
+        most = game.max_players - (not args.no_house)
+        raise ConfigError(f"give up to {most} bots with different names")
+    if args.no_house and len(names) < 2:
+        raise ConfigError("--no-house needs at least 2 bots")
     bots = [enter_file(path, None, game).versions[0].bot for path in args.bot]
     live = go_live(args, game)
     try:
@@ -217,6 +242,7 @@ def bot_contest(args, game: Game) -> int:
 
 def run_contest(args, game: Game, live: Live | None = None) -> int:
     show = live.show if live else no_show
+    arena = on_map(args, game)  # for the league; learners train and practise on the usual maps
     budget = None
     if args.rl:
         minutes = args.train_minutes or game.budget.seconds / 60
@@ -224,13 +250,14 @@ def run_contest(args, game: Game, live: Live | None = None) -> int:
     models = []
     if not args.no_models:
         models = pick(load_models(args.config), args.model, lambda m: m.name, "model")
-    baseline = next(b for b in game.house_bots() if b.name == game.baseline)
-    names = [m.name for m in models] + [path.stem for path in args.bot] + [baseline.name]
+    house = [b for b in game.house_bots() if b.name == game.baseline and not args.no_house]
+    names = [m.name for m in models] + [path.stem for path in args.bot] + [b.name for b in house]
     if len(set(names)) != len(names):
         raise ConfigError(f"every {game.piece} needs its own name")
     if not 2 <= len(names) <= game.max_players:
+        least, besides = (1, f" besides {game.baseline}") if house else (2, "")
         raise ConfigError(
-            f"enter 1 to {game.max_players - 1} {game.piece}s besides {baseline.name}"
+            f"enter {least} to {game.max_players - len(house)} {game.piece}s{besides}"
         )
 
     out = new_folder(args.out)
@@ -256,7 +283,7 @@ def run_contest(args, game: Game, live: Live | None = None) -> int:
         )
 
     missing = [s.name for s in submissions if s.best is None]
-    entrants = [s.versions[s.best].bot for s in submissions if s.versions] + [baseline]
+    entrants = [s.versions[s.best].bot for s in submissions if s.versions] + house
     for i, e in enumerate(entrants):
         slug = re.sub(r"[^\w.-]+", "-", e.name)
         path = out / "bots" / f"{slug}.py"
@@ -266,7 +293,7 @@ def run_contest(args, game: Game, live: Live | None = None) -> int:
         if e.params is not None:
             path.with_suffix(".params").write_text(e.params)
 
-        if e is not baseline:
+        if e not in house:
             show(e, f"{e.name}: the final version")
 
     if args.submit:
@@ -277,13 +304,13 @@ def run_contest(args, game: Game, live: Live | None = None) -> int:
 
     failed = 1 if missing or any(s.failed_requests for s in submissions) else 0
     if len(entrants) < 2:
-        raise ConfigError(f"no bot was written; see {out / 'submissions.jsonl'}")
+        raise ConfigError(f"not enough bots were written; see {out / 'submissions.jsonl'}")
 
     def progress(done, total):
         if done % 10 == 0 or done == total:
             print(f"{done}/{total} battles", flush=True)
 
-    battles = run_league(entrants, args.rounds, args.seed, game, args.jobs, progress)
+    battles = run_league(entrants, args.rounds, args.seed, arena, args.jobs, progress)
     board = league_markdown(battles, submissions, game)
     if missing:
         board += f"\nNo bot, so not in the league: {', '.join(missing)}\n"
@@ -377,6 +404,12 @@ def cmd_run(args) -> int:
 
 
 def live_options(parser) -> None:
+    parser.add_argument(
+        "--map", help="tees: play the live matches and the league on this official map, like ctf5"
+    )
+    parser.add_argument(
+        "--no-house", action="store_true", help="leave out the house bot; contestants only"
+    )
     parser.add_argument("--port", type=int, default=8750, help="for the live view")
     parser.add_argument("--no-open", action="store_true", help="only print where to watch")
     parser.add_argument(
@@ -436,6 +469,9 @@ def main() -> None:
     p.add_argument("game", choices=("tees", "tanks"), nargs="?", default="tees")
     p.add_argument("--bot", type=Path, action="append", default=[], help="a bot file (repeatable)")
     p.add_argument("--allow-code", action="store_true", help="run the bot files locally")
+    p.add_argument(
+        "--ctf", action="store_true", help="tees: two teams play capture the flag (on ctf5)"
+    )
     live_options(p)
     p.set_defaults(func=cmd_watch)
 

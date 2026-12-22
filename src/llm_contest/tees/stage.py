@@ -3,7 +3,7 @@
 import subprocess
 
 from ..config import ConfigError
-from .battle import Battle, engine_files, fight
+from .battle import Battle, engine_files, fight, with_map
 
 
 class Stage:
@@ -11,8 +11,9 @@ class Stage:
 
     frame_rate = float("inf")  # the server keeps the time
 
-    def __init__(self, port: int):
-        maps = engine_files()["maps"]
+    def __init__(self, port: int, map: str | None = None, ctf: bool = False):
+        self.map, self.ctf = map, ctf
+        maps = with_map(engine_files(), map)["maps"]
         try:
             from teeunit.lockstep.live import LiveServer
         except ImportError:
@@ -38,7 +39,9 @@ class Stage:
         # Follow the first contestant, or the best house bot.
         star = next((i for i, e in enumerate(entrants) if not e.name.startswith("house-")), None)
         self._server.follow(len(entrants) - 1 if star is None else star)
-        battle = fight(entrants, seed, files=self._files, on_frame=on_frame)
+        battle = fight(
+            entrants, seed, files=self._files, on_frame=on_frame, map=self.map, ctf=self.ctf
+        )
         if battle.finished:
             self._server.finish()
         return battle
