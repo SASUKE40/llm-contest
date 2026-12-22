@@ -6,6 +6,7 @@ import time
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -287,6 +288,23 @@ def test_the_real_game_shows_the_same_kind_of_match():
         assert live._match["battles"][0]["tees"] == [b.name for b in TEES.house_bots()]
     finally:
         live.close()
+
+
+def test_the_real_game_can_show_the_whole_map():
+    from llm_contest.tees.stage import Stage
+
+    asked = []
+    stage = object.__new__(Stage)  # without a server
+    stage._server = SimpleNamespace(open_game=lambda **options: asked.append(options))
+    stage.whole_map = False
+    stage.open_window()
+    stage.whole_map = True
+    stage.open_window()
+    assert asked == [{}, {"whole_map": True}]
+
+    stage._server = SimpleNamespace(open_game=lambda: None)  # an older teeunit
+    with pytest.raises(ConfigError, match="newer teeunit"):
+        stage.open_window()
 
 
 def test_a_match_on_another_official_map(tmp_path, monkeypatch, capsys):
